@@ -195,8 +195,7 @@ UPROGS=\
 	$U/_wc\
 	$U/_zombie\
 	$U/_getpidtest\
-
-
+	$U/_pgtbltest\
 
 
 ifeq ($(LAB),syscall)

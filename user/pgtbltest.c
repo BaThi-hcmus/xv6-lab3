@@ -8,8 +8,8 @@
 
 void print_pgtbl();
 void print_kpgtbl();
-void ugetpid_test();
-void superpg_test();
+void ugetpid_test();  
+void pgaccess_test();
 
 int
 main(int argc, char *argv[])
@@ -17,7 +17,7 @@ main(int argc, char *argv[])
   print_pgtbl();
   ugetpid_test();
   print_kpgtbl();
-  superpg_test();
+  pgaccess_test();
   printf("pgtbltest: all tests succeeded\n");
   exit(0);
 }
@@ -83,60 +83,45 @@ print_kpgtbl()
   printf("print_kpgtbl: OK\n");
 }
 
-
 void
-supercheck(uint64 s)
+pgaccess_test()
 {
-  pte_t last_pte = 0;
+  char *buf;
+  unsigned int npages = 32;
+  int first_idx = 0, second_idx = 25;
+  uint64 abits = 0;
 
-  for (uint64 p = s;  p < s + 512 * PGSIZE; p += PGSIZE) {
-    pte_t pte = (pte_t) pgpte((void *) p);
-    if(pte == 0)
-      err("no pte");
-    if ((uint64) last_pte != 0 && pte != last_pte) {
-        err("pte different");
-    }
-    if((pte & PTE_V) == 0 || (pte & PTE_R) == 0 || (pte & PTE_W) == 0){
-      err("pte wrong");
-    }
-    last_pte = pte;
-  }
+  printf("pgaccess_test starting\n");
+  testname = "pgaccess_test";
 
-  for(int i = 0; i < 512; i += PGSIZE){
-    *(int*)(s+i) = i;
-  }
-
-  for(int i = 0; i < 512; i += PGSIZE){
-    if(*(int*)(s+i) != i)
-      err("wrong value");
-  }
-}
-
-void
-superpg_test()
-{
-  int pid;
-  
-  printf("superpg_test starting\n");
-  testname = "superpg_test";
-  
-  char *end = sbrk(N);
-  if (end == 0 || end == (char*)0xffffffffffffffff)
+  buf = sbrk(npages * PGSIZE);
+  if (buf == (char*)0xffffffffffffffff)
     err("sbrk failed");
-  
-  uint64 s = SUPERPGROUNDUP((uint64) end);
-  supercheck(s);
-  if((pid = fork()) < 0) {
-    err("fork");
-  } else if(pid == 0) {
-    supercheck(s);
-    exit(0);
-  } else {
-    int status;
-    wait(&status);
-    if (status != 0) {
-      exit(0);
-    }
-  }
-  printf("superpg_test: OK\n");  
+
+  // gọi lần đầu để "xóa sạch" trạng thái cũ (ví dụ sbrk có thể đã chạm vài trang đầu)
+  if (pgaccess((void *)buf, npages, &abits) < 0)
+    err("pgaccess failed");
+
+  buf[first_idx * PGSIZE] += 1;   // chạm vào trang 0
+  buf[second_idx * PGSIZE] += 1;  // chạm vào trang 25
+
+  // gọi lần hai, kỳ vọng chỉ 2 bit tương ứng được bật
+  abits = 0;
+  if (pgaccess((void *)buf, npages, &abits) < 0)
+    err("pgaccess failed");
+
+  if ((abits & ((1L << first_idx) | (1L << second_idx)))
+      != ((1L << first_idx) | (1L << second_idx)))
+    err("incorrect access bits set");
+
+  // gọi lần ba ngay sau đó, không truy cập gì thêm
+  // kỳ vọng mask = 0 vì bit accessed đã bị xóa ở lần gọi trước
+  uint64 abits2 = 0;
+  if (pgaccess((void *)buf, npages, &abits2) < 0)
+    err("pgaccess failed");
+
+  if (abits2 != 0)
+    err("access bits not cleared after previous pgaccess call");
+
+  printf("pgaccess_test: OK\n");
 }

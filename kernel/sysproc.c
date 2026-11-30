@@ -123,3 +123,38 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+uint64 
+sys_pgaccess(void) {
+  uint64 base_addr; 
+  int npages;
+  uint64 user_mask_addr;
+  struct proc *p = myproc();
+
+  argaddr(0, &base_addr);
+  argint(1, &npages);
+  argaddr(2, &user_mask_addr);
+
+  if (npages < 0 || npages > 64)
+    return -1;
+
+  uint64 mask = 0;
+
+  for (int i = 0; i < npages; i++) {
+    uint64 va = base_addr + i * PGSIZE;
+    pte_t *pte = walk(p->pagetable, va, 0);
+
+    if (pte == 0)
+      continue;
+
+    if (*pte & PTE_A) {
+      mask |= (1L << i);
+      *pte &= ~PTE_A;
+    }
+  }
+
+  if (copyout(p->pagetable, user_mask_addr, (char *)&mask, sizeof(mask)) < 0)
+    return -1;
+
+  return 0;
+}
